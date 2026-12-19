@@ -68,7 +68,8 @@ function actorFrom(identity: AppSyncResolverEvent<Args>['identity']): Actor {
 
 export const handler = async (event: AppSyncResolverEvent<Args>, context: Context): Promise<OpResult> => {
   idempotencyConfig.registerLambdaContext(context);
-  const currentField = event.info.fieldName;
+  // Amplify Gen 2 sends fieldName at the top level; raw AppSync direct resolvers nest it under info.
+  const currentField = (event as unknown as { fieldName?: string }).fieldName ?? event.info?.fieldName;
   logger.appendKeys({ op: currentField });
   const op = OPS[currentField];
   try {
@@ -76,11 +77,11 @@ export const handler = async (event: AppSyncResolverEvent<Args>, context: Contex
     const actor = actorFrom(event.identity);
     logger.appendKeys({ actorId: actor.id });
     const res = await op(event.arguments, actor);
-    if (!res.ok) logger.info('op rejected', { code: res.code, message: res.message });
+    if (!res.ok) logger.info('op rejected', { code: res.code, reason: res.message });
     return { ...res, data: res.data == null ? null : (JSON.stringify(res.data) as never) };
   } catch (e) {
     if (e instanceof DomainError) {
-      logger.info('op rejected', { code: e.code, message: e.message });
+      logger.info('op rejected', { code: e.code, reason: e.message });
       const r = fail(e);
       return { ...r, data: r.data == null ? null : (JSON.stringify(r.data) as never) };
     }

@@ -1,5 +1,5 @@
 import { defineBackend } from '@aws-amplify/backend';
-import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
+import { RemovalPolicy } from 'aws-cdk-lib';
 import { AttributeType, BillingMode, Table } from 'aws-cdk-lib/aws-dynamodb';
 import { EventBus, Rule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
@@ -15,7 +15,7 @@ import { leaseSweeper } from './functions/lease-sweeper/resource';
 const backend = defineBackend({ auth, data, dispatch, domainEvents, rerouteAdvisor, leaseSweeper });
 
 const tables = backend.data.resources.tables;
-const dataStack = Stack.of(tables.Claim);
+const dataStack = backend.data.stack;
 
 // ---------- Idempotency store (AWS Lambda Powertools) ----------
 const idempotencyTable = new Table(dataStack, 'IdempotencyTable', {
@@ -78,7 +78,6 @@ const mapping = new EventSourceMapping(dataStack, 'DomainEventsStreamMapping', {
   eventSourceArn: eventTable.tableStreamArn,
   startingPosition: StartingPosition.LATEST,
   batchSize: 50,
-  maxBatchingWindow: Duration.millis(200),
   retryAttempts: 5,
   bisectBatchOnError: true,
   reportBatchItemFailures: true,
@@ -89,6 +88,13 @@ mapping.node.addDependency(streamPolicy);
 backend.domainEvents.addEnvironment('EVENT_BUS_NAME', bus.eventBusName);
 backend.domainEvents.addEnvironment('GRAPHQL_ENDPOINT', backend.data.graphqlUrl);
 bus.grantPutEventsTo(backend.domainEvents.resources.lambda);
+backend.domainEvents.resources.lambda.addToRolePolicy(
+  new PolicyStatement({
+    effect: Effect.ALLOW,
+    actions: ['appsync:GraphQL'],
+    resources: [`${backend.data.resources.graphqlApi.arn}/types/Mutation/fields/publishLiveEvent`],
+  }),
+);
 
 // ---------- Consumers ----------
 // A shelter lowered a request -> maybe some volunteers on the road need a new destination.

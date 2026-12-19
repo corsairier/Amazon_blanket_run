@@ -1,6 +1,5 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
 import { dispatch } from '../functions/dispatch/resource';
-import { domainEvents } from '../functions/domain-events/resource';
 
 /**
  * Read paths go straight through AppSync model resolvers.
@@ -234,8 +233,10 @@ const schema = a
       .arguments({ channel: a.string() })
       .handler(a.handler.custom({ entry: './receiveLiveEvent.js' }))
       .authorization(anyRole),
-  })
-  .authorization((allow) => [allow.resource(domainEvents).to(['mutate'])]);
+  });
+// The domain-events Lambda calls publishLiveEvent with IAM. Gen 2 enables IAM authorization mode, so it only
+// needs an appsync:GraphQL policy (granted in backend.ts). We deliberately avoid schema-level allow.resource(),
+// which made every model stack depend on the Lambda and created a circular dependency.
 
 export type Schema = ClientSchema<typeof schema>;
 
