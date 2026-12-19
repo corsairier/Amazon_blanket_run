@@ -17,10 +17,11 @@
     "jsx": "react-jsx",
 
     /* Linting */
+    "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src", "amplify/shared/domain.ts", "amplify/shared/planning.ts", "amplify/shared/geo.ts"]
 }
