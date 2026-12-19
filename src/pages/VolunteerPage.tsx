@@ -14,7 +14,7 @@ export function VolunteerPage() {
   const done = mine.filter((c) => !ACTIVE_CLAIM_STATUSES.includes(c.status)).slice(0, 5);
 
   const bundles = useMemo(
-    () => suggestBundles(pointFilter ? points.filter((p) => p.id === pointFilter) : points, inventory, shelters, needs, { limit: 12 }),
+    () => suggestBundles(pointFilter ? points.filter((p) => p.id === pointFilter) : points, inventory, shelters, needs, { limit: 8 }),
     [points, inventory, shelters, needs, pointFilter],
   );
 
@@ -75,7 +75,7 @@ function BundleCard({ bundle }: { bundle: BundleSuggestion }) {
                 type="number"
                 min={0}
                 max={l.qty}
-                value={qty[l.needId] ?? l.qty}
+                value={Math.min(qty[l.needId] ?? l.qty, l.qty)}
                 onChange={(e) => setQty((q) => ({ ...q, [l.needId]: Math.max(0, Math.min(l.qty, Number(e.target.value) || 0)) }))}
                 aria-label={`Quantity of ${itemLabel(l.itemType, l.size)}`}
               />

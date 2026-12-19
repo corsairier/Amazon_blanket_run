@@ -1,4 +1,5 @@
 import { client, parseJson } from './client';
+import { notifyChanged } from './store';
 import type { OpResult } from '../../amplify/shared/domain';
 
 type MutationName = 'claimItems' | 'pickupClaim' | 'deliverClaim' | 'cancelClaim' | 'respondReroute' | 'upsertNeed' | 'adjustStock' | 'resetDemo';
@@ -32,6 +33,7 @@ export async function command<T = unknown>(name: MutationName, args: Record<stri
         await sleep(600);
         continue;
       }
+      if (r.ok) notifyChanged();
       return { ...r, data: parseJson<T>(r.data) };
     } catch (e) {
       lastErr = e;

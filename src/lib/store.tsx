@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fetchAuthSession } from 'aws-amplify/auth';
+import { Hub } from 'aws-amplify/utils';
+import { CONNECTION_STATE_CHANGE, ConnectionState } from 'aws-amplify/data';
 import { client, listAll, parseJson } from './client';
 import type { Claim, CollectionPoint, DomainEvent, InventoryItem, Role, Shelter, ShelterNeed } from '../../amplify/shared/domain';
 
@@ -41,6 +43,10 @@ export function useStore() {
   if (!s) throw new Error('useStore outside provider');
   return s;
 }
+
+/** Lets non-React code (the command client) ask the store to refetch right after a successful write. */
+let refreshHook: (() => void) | null = null;
+export const notifyChanged = () => refreshHook?.();
 
 type Listener = (e: LiveEvent) => void;
 const listeners = new Set<Listener>();
@@ -104,6 +110,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     refresh();
+    refreshHook = () => void refresh();
     const sub = client.subscriptions.onLiveEvent({ channel: 'global' }).subscribe({
       next: (raw) => {
         setLive('live');
@@ -123,10 +130,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setLive('offline');
       },
     });
-    // Subscription handshake doesn't emit an event; consider it live once established.
-    const ready = setTimeout(() => setLive((l) => (l === 'connecting' ? 'live' : l)), 1500);
-    // Safety net: periodic refresh in case a live event was missed while offline.
-    const poll = setInterval(refresh, 30_000);
+    // Track the real websocket state. Every time it (re)connects we refetch, so events that
+    // landed while the socket was still handshaking or briefly down are never missed.
+    const stopHub = Hub.listen('api', ({ payload }) => {
+      if (payload.event !== CONNECTION_STATE_CHANGE) return;
+      const state = (payload.data as { connectionState: ConnectionState }).connectionState;
+      if (state === ConnectionState.Connected) {
+        setLive('live');
+        refresh();
+      } else if (state === ConnectionState.ConnectionDisrupted || state === ConnectionState.ConnectionDisruptedPendingNetwork) {
+        setLive('offline');
+      } else if (state === ConnectionState.Connecting) {
+        setLive('connecting');
+      }
+    });
+    const ready = setTimeout(() => setLive((l) => (l === 'connecting' ? 'live' : l)), 3000);
+    // Safety net: periodic refresh.
+    const poll = setInterval(refresh, 15_000);
     const onOnline = () => {
       setLive('live');
       refresh();
@@ -135,6 +155,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     return () => {
+      refreshHook = null;
+      stopHub();
       sub.unsubscribe();
       clearTimeout(timer);
       clearTimeout(ready);
