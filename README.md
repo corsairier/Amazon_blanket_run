@@ -4,6 +4,12 @@
 
 Built for **WeMakeDevs × AWS Builder Center: Winter Hacks 2026** (problem statement: *Blanket Run*).
 
+**Live demo:** https://main.d2k8kvy17sk40m.amplifyapp.com (sign up with any email and pick a role; coordinators can click *Load demo data*)
+
+| Volunteer gets a live reroute | Coordinator dashboard | Race test: 5 volunteers, 1 bundle |
+|---|---|---|
+| ![reroute](docs/screenshots/volunteer-reroute.png) | ![coordinator](docs/screenshots/coordinator.png) | ![race](docs/screenshots/race-test.png) |
+
 Every winter, community drives in Indian cities collect thousands of blankets and jackets. The hard part comes after
 that: getting the right items to the right night shelter (rain basera) **tonight**, without two volunteers driving
 across the city for the same bundle, and without a van arriving with 20 blankets for a shelter that now needs only 5.
@@ -97,6 +103,8 @@ npm test                                         # unit tests (planner, matcher,
 AWS_PROFILE=blanket npx tsx scripts/e2e.ts       # end-to-end against the deployed backend:
                                                  #   5-way race, idempotent replays, mid-route reroute,
                                                  #   version conflicts, counter invariants
+node scripts/ui-smoke.mjs <site-url>             # headless Chrome: 3 real users in 3 browsers, checks
+                                                 #   live updates, reroute banner, race test, console errors
 ```
 
 ---
