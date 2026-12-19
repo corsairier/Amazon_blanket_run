@@ -33,23 +33,24 @@ function assertOwnerOrCoordinator(claim: Claim, actor: Actor) {
 }
 
 /** Turn a cancelled transaction into a human answer: what ran out, and how much is left. */
-function explainClaimConflict(e: TxFailed, kinds: string[]): DomainError {
-  const conflicts = e.conditionFailures.map((r) => {
-    const kind = kinds[r.index];
-    const item = r.item as Partial<InventoryItem & ShelterNeed> | undefined;
-    if (kind === 'inventory') return { kind, id: item?.id, itemType: item?.itemType, size: item?.size, available: item?.qtyAvailable ?? 0 };
-    if (kind === 'need') return { kind, id: item?.id, itemType: item?.itemType, size: item?.size, open: Math.max(0, item?.qtyOpen ?? 0), closed: item?.status === 'CLOSED' };
-    return { kind };
-  });
+function explainClaimConflict(e: TxFailed, kinds: { kind: string; qty: number }[]): DomainError {
   metrics.addMetric('ClaimConflicts', 'Count', 1);
-  const parts = conflicts.map((c) =>
+  const conflicts = e.conditionFailures.map((r) => {
+    const { kind, qty } = kinds[r.index] ?? { kind: 'claim', qty: 0 };
+    const item = r.item as Partial<InventoryItem & ShelterNeed> | undefined;
+    const left = kind === 'inventory' ? Math.max(0, item?.qtyAvailable ?? 0) : Math.max(0, item?.qtyOpen ?? 0);
+    return { kind, id: item?.id, itemType: item?.itemType, size: item?.size, wanted: qty, left, closed: item?.status === 'CLOSED' };
+  });
+  const partial = conflicts.filter((c) => c.left > 0 && !c.closed);
+  if (!partial.length) {
+    return new DomainError('CONFLICT', 'Someone just claimed this bundle. Pick another one; the list has refreshed.', { conflicts });
+  }
+  const parts = partial.map((c) =>
     c.kind === 'inventory'
-      ? `only ${c.available} ${c.itemType} (${c.size}) left at this point`
-      : c.kind === 'need'
-        ? c.closed ? `the shelter closed its ${c.itemType} (${c.size}) request` : `the shelter now needs only ${c.open} ${c.itemType} (${c.size})`
-        : 'this claim changed',
+      ? `only ${c.left} ${c.itemType} (${c.size}) left at this point`
+      : `the shelter now needs only ${c.left} ${c.itemType} (${c.size})`,
   );
-  return new DomainError('CONFLICT', `Someone got there first: ${parts.join('; ')}.`, { conflicts });
+  return new DomainError('CONFLICT', `Someone got there first: ${parts.join('; ')}. Lower the quantity and try again.`, { conflicts });
 }
 
 export interface ClaimItemsInput {
@@ -110,19 +111,19 @@ export async function claimItems(input: ClaimItemsInput, actor: Actor) {
   };
 
   const tx: TxItem[] = [];
-  const kinds: string[] = [];
+  const kinds: { kind: string; qty: number }[] = [];
   for (const [invId, q] of totalsBy(lines, 'inventoryItemId')) {
     tx.push(reserveStock(invId, q, input.pointId));
-    kinds.push('inventory');
+    kinds.push({ kind: 'inventory', qty: q });
   }
   for (const [needId, q] of totalsBy(lines, 'needId')) {
     tx.push(pledgeNeed(needId, q));
-    kinds.push('need');
+    kinds.push({ kind: 'need', qty: q });
   }
   tx.push({ Put: { TableName: T.claim, Item: claim, ConditionExpression: 'attribute_not_exists(id)' } });
-  kinds.push('claim');
+  kinds.push({ kind: 'claim', qty: 0 });
   tx.push(eventPut('Claim', claim.id, 'ClaimCreated', actor, { pointId: input.pointId, lines, totalQty: sumQty(lines), leaseExpiresAt: claim.leaseExpiresAt }));
-  kinds.push('event');
+  kinds.push({ kind: 'event', qty: 0 });
 
   try {
     await transact(tx);
