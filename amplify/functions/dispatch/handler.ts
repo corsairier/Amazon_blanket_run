@@ -23,7 +23,8 @@ const persistenceStore = new DynamoDBPersistenceLayer({ tableName: process.env.I
 const idempotencyConfig = new IdempotencyConfig({
   // Scope keys per operation and per user so one volunteer can never replay another's result.
   eventKeyJmesPath: '[op, actorId, idempotencyKey]',
-  expiresAfterSeconds: 60 * 60,
+  // 24h so an offline volunteer's queued action can be replayed safely the next morning.
+  expiresAfterSeconds: 24 * 60 * 60,
 });
 
 /**

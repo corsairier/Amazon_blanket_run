@@ -58,7 +58,7 @@ export async function upsertNeed(input: UpsertNeedInput, actor: Actor) {
     };
     await transact([
       { Put: { TableName: T.need, Item: need, ConditionExpression: 'attribute_not_exists(id)' } },
-      eventPut('ShelterNeed', need.id, 'NeedCreated', actor, { shelterId: need.shelterId, itemType: need.itemType, size: need.size, qtyRequested: need.qtyRequested, qtyOpen: need.qtyOpen }),
+      eventPut('ShelterNeed', need.id, 'NeedCreated', actor, { shelterId: need.shelterId, itemType: need.itemType, size: need.size, qtyRequested: need.qtyRequested, qtyOpen: need.qtyOpen, priority: need.priority ?? 0 }),
     ]);
     return ok(need, 'Request posted. Volunteers can see it now.');
   }
