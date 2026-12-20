@@ -145,6 +145,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, [toast]);
 
+  // Amplify keeps the session in localStorage, shared by every tab. If another tab
+  // signs in as someone else, this tab would keep showing the old user while sending
+  // the new user's token. Reload so the screen always matches who is signed in.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key.endsWith('.LastAuthUser')) window.location.reload();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   useEffect(() => {
     fetchAuthSession().then((s) => {
       const p = s.tokens?.idToken?.payload ?? {};
