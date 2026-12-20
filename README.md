@@ -45,6 +45,11 @@ and solved the problems those systems hit in production:
 | 10 | **Poison events / partial failures** | The stream consumer uses partial batch responses, bisect-on-error and bounded retries, so one bad record can't block the shard. | `amplify/backend.ts` |
 | 11 | **Who can do what** | Cognito groups (Volunteer / Shelter staff / Coordinator) enforced in the GraphQL schema **and** re-checked in the Lambda (for example, only the owner or a coordinator can deliver a claim). All writes go through the claim engine; models are read-only to clients. | `amplify/data/resource.ts` |
 | 12 | **Observability** | Powertools structured logs and CloudWatch business metrics: `ClaimConflicts`, `ReroutesSuggested`, `ClaimsExpired`, `TransactionRetries`, … | `amplify/shared/ddb.ts` |
+| 13 | **No signal in a shelter basement** | Offline-first PWA: the app shell is cached by a service worker and the last good data is kept on the phone. *Picked up / Delivered / Cancel / reroute answers* made offline go into an **outbox** and replay in order when the network returns, **with the idempotency key minted at the original tap**, so a replay can never apply twice (hard part #3 makes this safe). Claiming new stock stays online-only, because it needs live inventory. | `src/lib/outbox.ts`, `public/sw.js` |
+| 14 | **Duplicate or lost notifications** | The notifier is an EventBridge consumer that is idempotent per outbox `eventId` (at-least-once delivery never sends a second email). Permanent failures (unverified recipient) are counted, not retried; transient ones retry and then land in an **SQS dead-letter queue** shared by every bus consumer. | `functions/notifier`, `amplify/backend.ts` |
+| 15 | **Free-text requests from busy shelter staff** | **Amazon Bedrock** (Converse API with a *forced tool call* and a JSON schema) turns *"cold wave tonight, 30 razai and 10 kids jackets"* into structured requests. Output is validated and snapped to our vocabulary, a human reviews it before posting, and it goes through the normal `upsertNeed` invariants. If Bedrock is unavailable, a deterministic parser takes over, so the feature degrades instead of failing. | `functions/need-intake`, `amplify/shared/intake.ts` |
+| 16 | **"How far is it really?"** | **Amazon Location Service** map with live stock / need pins; active pickups are drawn along real roads with distance and ETA (Routes API), and a pending reroute is drawn dashed so the volunteer can see the new plan before accepting. The browser API key is restricted to our domains and to map tiles + routing only. | `src/components/LiveMap.tsx`, `amplify/backend.ts` |
+| 17 | **Shipping safely** | GitHub Actions runs typecheck, unit tests and the build on every push / PR; Amplify Hosting deploys backend **and** frontend from `main` on every push (`amplify.yml`, `ampx pipeline-deploy`). | `.github/workflows/ci.yml`, `amplify.yml` |
 
 ---
 
@@ -66,8 +71,14 @@ EventLog DynamoDB Stream ──► domain-events Lambda (outbox relay)
                                ├─► AppSync publishLiveEvent ──► onLiveEvent subscription ──► every open dashboard
                                └─► EventBridge bus "blanket-run"
                                       ├─ NeedUpdated(delta<0) ──► reroute-advisor Lambda ──► suggestion on Claim (+ event)
-                                      └─ (extension point: notifier, analytics, AI matcher…)
+                                      ├─ RerouteSuggested / ClaimExpired / urgent NeedCreated
+                                      │     ──► notifier Lambda ──► SES email (volunteer) + SNS topic (coordinators)
+                                      └─ failed deliveries ──► SQS dead-letter queue
 EventBridge Scheduler (every 2 min) ──► lease-sweeper Lambda ──► expire claims, release stock
+parseNeedRequest (AppSync) ──► need-intake Lambda ──► Amazon Bedrock (Converse, forced tool call) | rules fallback
+Browser ──► Amazon Location Service (map tiles + Routes, referer-restricted API key)
+Browser ──► service worker (app shell) + local outbox (offline actions, replayed with the same idempotency keys)
+GitHub push ──► GitHub Actions (typecheck, tests, build) + Amplify Hosting CI/CD (backend + frontend)
 ```
 
 **Extensibility principle:** every state change emits a domain event. New features subscribe to the bus as new
@@ -77,8 +88,9 @@ consumers, and the claim engine never changes. Matching is a strategy interface 
 ### AWS services and open source used
 AWS Amplify Gen 2 (backend-as-code, hosting) · Amazon Cognito · AWS AppSync (GraphQL + real-time subscriptions) ·
 Amazon DynamoDB (transactions, streams, GSIs) · AWS Lambda · Amazon EventBridge (bus + Scheduler) ·
-Amazon CloudWatch · **AWS Lambda Powertools for TypeScript** (open source: Idempotency, Logger, Metrics) ·
-AWS CDK.
+Amazon Bedrock (Amazon Nova via the Converse API) · Amazon Location Service (Maps + Routes) · Amazon SES ·
+Amazon SNS · Amazon SQS · Amazon CloudWatch · **AWS Lambda Powertools for TypeScript** (open source: Idempotency,
+Logger, Metrics) · AWS CDK · MapLibre GL JS · GitHub Actions.
 
 ---
 
@@ -102,21 +114,33 @@ npm run dev                               # http://localhost:5173
 npm test                                         # unit tests (planner, matcher, transaction helpers)
 AWS_PROFILE=blanket npx tsx scripts/e2e.ts       # end-to-end against the deployed backend:
                                                  #   5-way race, idempotent replays, mid-route reroute,
-                                                 #   version conflicts, counter invariants
+                                                 #   version conflicts, counter invariants, AI intake
 node scripts/ui-smoke.mjs <site-url>             # headless Chrome: 3 real users in 3 browsers, checks
-                                                 #   live updates, reroute banner, race test, console errors
+                                                 #   live updates, reroute banner, map + road route,
+                                                 #   offline delivery + sync, AI intake, race test
+# Point either script at another backend (e.g. the production branch) with AMPLIFY_OUTPUTS=path/to/amplify_outputs.json
+```
+
+### Notifications setup (optional)
+Coordinator alerts go to the SNS topic in `amplify_outputs.json` → `custom.alertsTopicArn`; subscribe an email or
+phone to it. Volunteer emails need a verified SES sender: set `SES_FROM_EMAIL` in
+`amplify/functions/notifier/resource.ts` (while SES is in sandbox mode, recipients must be verified too).
+
+### Deployment
+Every push to `main` runs CI (GitHub Actions) and deploys the full stack through Amplify Hosting.
 ```
 
 ---
 
-## Roadmap (designed for, not yet built)
+## Roadmap
 
-- **Notifications**: an SES/SNS consumer on the bus for reroutes and expiring leases. Email first; SMS in India needs DLT registration.
-- **Maps and real routing**: Amazon Location Service map, plus a Routes-API `DistanceProvider` for reroute ranking.
-- **Offline-first PWA**: an IndexedDB outbox replays queued actions with the *same* idempotency keys, which hard part #3 already makes safe.
-- **AI intake and matching**: Amazon Bedrock turns *"need ~30 kids' jackets, urgent"* into structured needs, and acts as an alternative `RerouteMatcher` / allocation planner.
+Done since the first version: notifications, maps and road routing, offline-first PWA, AI intake, CI/CD.
+
+- **AI matching**: a Bedrock-backed `RerouteMatcher` / allocation planner, behind the same strategy interface.
+- **Routing-aware reroutes**: a Routes-API `DistanceProvider` on the server (the map already uses road routes).
 - **Reconciliation job**: rebuild counters from the EventLog nightly and flag drift.
-- **Multi-NGO tenancy, role approval workflow, QR-labelled bundles, WAF rate limiting.**
+- **Partial deliveries**, QR-labelled bundles, multi-NGO tenancy, role approval workflow, WAF rate limiting,
+  SMS (needs DLT registration in India).
 
 ---
 

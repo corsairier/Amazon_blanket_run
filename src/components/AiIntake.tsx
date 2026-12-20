@@ -104,8 +104,8 @@ export function AiIntake({ shelterId }: { shelterId: string }) {
                   <input type="number" min={1} value={r.qty} onChange={(e) => update(r.key, { qty: Math.max(1, Number(e.target.value) || 1) })} aria-label="Quantity" />
                   <button className="btn btn-small btn-ghost" onClick={() => setRows((rs) => rs!.filter((x) => x.key !== r.key))} aria-label="Remove">✕</button>
                 </div>
-                <div className="muted small">
-                  <label>
+                <div className="muted small intake-meta">
+                  <label className="row">
                     <input type="checkbox" checked={r.urgent} onChange={(e) => update(r.key, { urgent: e.target.checked })} /> urgent
                   </label>
                   {cur && <> · adds to your existing request ({cur.qtyRequested} → {cur.qtyRequested + r.qty})</>}
