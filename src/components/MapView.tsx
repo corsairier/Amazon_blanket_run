@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, Map as MLMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre resolves its worker relative to its own module file, which the bundler doesn't emit.
+// Ship the (self-contained) worker as a static asset and point MapLibre at it explicitly.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+
+maplibregl.setWorkerUrl(workerUrl);
 import type { CollectionPoint, GeoPoint, Shelter } from '../../amplify/shared/domain';
 import { styleUrl } from '../lib/geo';
 

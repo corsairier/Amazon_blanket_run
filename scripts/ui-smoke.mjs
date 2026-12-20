@@ -5,7 +5,7 @@ import { CognitoIdentityProviderClient, AdminCreateUserCommand, AdminSetUserPass
 
 const URL = process.argv[2] ?? 'https://main.d2k8kvy17sk40m.amplifyapp.com';
 const OUT = process.env.SHOTS_DIR ?? '/tmp/';
-const outputs = JSON.parse(readFileSync(new globalThis.URL('../amplify_outputs.json', import.meta.url), 'utf8'));
+const outputs = JSON.parse(readFileSync(process.env.AMPLIFY_OUTPUTS ?? new globalThis.URL('../amplify_outputs.json', import.meta.url), 'utf8'));
 const cognito = new CognitoIdentityProviderClient({ region: outputs.auth.aws_region });
 const PASSWORD = 'UiTest!2026aa';
 
@@ -65,6 +65,15 @@ try {
   await vol.waitForSelector('.claim', { timeout: 15000 });
   await vol.getByRole('button', { name: /picked up/ }).click();
   await vol.waitForSelector('.claim .pill:has-text("picked up")', { timeout: 15000 });
+  // Map: Amazon Location tiles + road route with ETA for the active pickup.
+  await vol.waitForSelector('.maplibregl-canvas', { timeout: 20000 });
+  try {
+    await vol.waitForSelector('.map-eta', { timeout: 15000 });
+    console.log('map route:', (await vol.locator('.map-eta').textContent()).trim());
+  } catch {
+    console.log('map rendered, but no road ETA (routes API unavailable?)');
+  }
+  await vol.waitForTimeout(2500);
   await shot(vol, '03-volunteer-pickedup');
 
   // Coordinator should see the active pickup live (no reload).
@@ -96,6 +105,30 @@ try {
   await vol.locator('.reroute button').first().click();
   await vol.waitForTimeout(2500);
   await shot(vol, '07-volunteer-after-accept');
+
+  // Offline: deliver with no network, then reconnect and watch it sync exactly once.
+  await vol.context().setOffline(true);
+  await vol.waitForTimeout(500);
+  await vol.getByRole('button', { name: 'Mark delivered' }).click();
+  await vol.waitForSelector('.note-offline', { timeout: 5000 });
+  await vol.waitForSelector('.offline-banner', { timeout: 5000 });
+  console.log('offline: delivery queued ✓', (await vol.locator('.offline-banner').textContent()).trim());
+  await shot(vol, '07b-volunteer-offline-queued');
+  await vol.context().setOffline(false);
+  const ts = Date.now();
+  await vol.waitForSelector('.toast:has-text("Synced")', { timeout: 30000 });
+  await vol.waitForSelector('.claim .pill:has-text("delivered")', { timeout: 15000 });
+  console.log(`offline delivery synced after reconnect in ${Date.now() - ts} ms ✓`);
+
+  // AI intake on the shelter page.
+  await shel.locator('.intake textarea').fill('Cold wave tonight! Need 30 blankets, 10 jackets for kids and 20 pairs of socks');
+  await shel.getByRole('button', { name: 'Read my message' }).click();
+  await shel.waitForSelector('.intake-row', { timeout: 20000 });
+  console.log('intake rows:', await shel.locator('.intake-row').count());
+  await shot(shel, '05b-shelter-ai-intake');
+  await shel.getByRole('button', { name: /^Post \d+ request/ }).click();
+  await shel.waitForSelector('.toast:has-text("Posted")', { timeout: 20000 });
+  console.log('intake posted ✓');
 
   await coord.getByRole('tab', { name: 'Coordinator' }).click();
   await coord.getByRole('button', { name: /Race test/ }).click();

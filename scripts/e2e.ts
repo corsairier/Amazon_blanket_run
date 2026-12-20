@@ -24,7 +24,8 @@ import type { Schema } from '../amplify/data/resource';
 import type { Claim, InventoryItem, ShelterNeed } from '../amplify/shared/domain';
 import { suggestBundles } from '../amplify/shared/planning';
 
-const outputs = JSON.parse(readFileSync(new URL('../amplify_outputs.json', import.meta.url), 'utf8'));
+// AMPLIFY_OUTPUTS=path lets the same checks run against the production branch backend.
+const outputs = JSON.parse(readFileSync(process.env.AMPLIFY_OUTPUTS ?? new URL('../amplify_outputs.json', import.meta.url), 'utf8'));
 Amplify.configure(outputs);
 const client = generateClient<Schema>({ authMode: 'userPool' });
 const cognito = new CognitoIdentityProviderClient({ region: outputs.auth.aws_region });
