@@ -4,6 +4,7 @@
  *   2. IDEMPOTENCY: one volunteer replays the same request 5x concurrently -> exactly one claim
  *   3. REROUTE:     shelter lowers a need while items are on the road -> reroute suggestion appears
  *   4. INVARIANTS:  counters still add up everywhere
+ *   5. AI INTAKE:   free text becomes structured requests
  *
  * Usage: AWS_PROFILE=blanket npx tsx scripts/e2e.ts
  * Creates throwaway Cognito users (e2e-*@example.com) via the admin API.
@@ -186,6 +187,14 @@ async function main() {
 
   console.log('\n[5] INVARIANTS');
   invariants(await snapshot());
+
+  console.log('\n[6] AI INTAKE: free text -> structured requests (Bedrock, rules fallback)');
+  await as(shelterStaff);
+  const intake = await client.queries.parseNeedRequest({ text: 'Cold wave tonight! We need 30 blankets, 10 jackets for kids and 20 pairs of socks' });
+  const parsed = parse(intake.data?.data) as { needs: { itemType: string; size: string; qty: number; urgent: boolean }[]; source: string } | null;
+  console.log(`     source=${parsed?.source}: ${parsed?.needs.map((n) => `${n.qty}×${n.itemType}(${n.size})${n.urgent ? '!' : ''}`).join(', ')}`);
+  check(!!intake.data?.ok && parsed?.needs.length === 3, 'three items extracted');
+  check(!!parsed?.needs.find((n) => n.itemType === 'Jacket' && n.size === 'Kids' && n.qty === 10), 'kids jackets read correctly');
 
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed ✨');
   process.exit(failures ? 1 : 0);
