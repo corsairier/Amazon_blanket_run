@@ -7,6 +7,11 @@ import App from './App.tsx';
 
 Amplify.configure(outputs);
 
+// Offline-first: cache the app shell so it opens with no signal (production builds only).
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('sw', e)));
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

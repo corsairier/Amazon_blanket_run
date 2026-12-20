@@ -3,8 +3,9 @@ import type { ShelterNeed } from '../../amplify/shared/domain';
 import { command } from '../lib/commands';
 import { useStore } from '../lib/store';
 import { Empty, NeedBar, useAction } from '../components/ui';
+import { AiIntake } from '../components/AiIntake';
+import { ITEM_TYPES } from '../../amplify/shared/intake';
 
-const ITEM_TYPES = ['Blanket', 'Jacket', 'Sweater', 'Socks', 'Cap', 'Gloves', 'Thermal'];
 
 export function ShelterPage() {
   const { shelters, needs, claims } = useStore();
@@ -40,7 +41,10 @@ export function ShelterPage() {
         <section>
           {mine.length ? mine.map((n) => <NeedRow key={n.id} need={n} />) : <Empty>No requests yet. Add what you need below.</Empty>}
         </section>
-        <section>{shelterId && <NewNeed shelterId={shelterId} />}</section>
+        <section>
+          {shelterId && <AiIntake shelterId={shelterId} />}
+          {shelterId && <NewNeed shelterId={shelterId} />}
+        </section>
       </div>
     </div>
   );
@@ -146,7 +150,7 @@ function NewNeed({ shelterId }: { shelterId: string }) {
         run('add', () => command('upsertNeed', { shelterId, itemType, size, qtyRequested: qty, priority: urgent ? 2 : 0 }));
       }}
     >
-      <h3>Request items</h3>
+      <h3>Or add one item</h3>
       <label>
         Item
         <input list="item-types" value={itemType} onChange={(e) => setItemType(e.target.value)} required />

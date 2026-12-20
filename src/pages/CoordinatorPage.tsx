@@ -4,6 +4,7 @@ import { suggestBundles } from '../../amplify/shared/planning';
 import { command } from '../lib/commands';
 import { useStore } from '../lib/store';
 import { ClaimCard } from '../components/ClaimCard';
+import { LiveMap } from '../components/LiveMap';
 import { Empty, Stat, useAction, useToast } from '../components/ui';
 
 export function CoordinatorPage() {
@@ -27,6 +28,8 @@ export function CoordinatorPage() {
         <Stat label="Delivered" value={stats.delivered} />
         <Stat label="Still needed" value={stats.open} hint={`${shelters.length} shelters`} />
       </div>
+
+      <LiveMap claims={active} />
 
       <div className="grid-2">
         <section>

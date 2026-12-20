@@ -3,7 +3,8 @@ import { Authenticator, SelectField, useAuthenticator } from '@aws-amplify/ui-re
 import '@aws-amplify/ui-react/styles.css';
 import type { Role } from '../amplify/shared/domain';
 import { StoreProvider, useLiveEvents, useStore } from './lib/store';
-import { ToastProvider, useToast } from './components/ui';
+import { ToastProvider, timeAgo, useToast } from './components/ui';
+import { useOutbox } from './lib/outbox';
 import { VolunteerPage } from './pages/VolunteerPage';
 import { ShelterPage } from './pages/ShelterPage';
 import { CoordinatorPage } from './pages/CoordinatorPage';
@@ -77,7 +78,8 @@ function Brand({ big = false }: { big?: boolean }) {
 
 function Shell() {
   const { signOut } = useAuthenticator((c) => [c.user]);
-  const { me, live } = useStore();
+  const { me, live, syncedAt } = useStore();
+  const queued = useOutbox().length;
   const toast = useToast();
   const allowed = TABS.filter((t) => me?.groups.some((g) => t.roles.includes(g)));
   const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1) as Tab) || 'volunteer');
@@ -118,6 +120,12 @@ function Shell() {
           <button className="btn btn-small btn-ghost" onClick={signOut}>Sign out</button>
         </div>
       </header>
+      {(live === 'offline' || queued > 0) && (
+        <div className="offline-banner" role="status">
+          {live === 'offline' ? `Offline: showing data from ${timeAgo(syncedAt) || 'earlier'}. ` : ''}
+          {queued > 0 ? `${queued} action${queued === 1 ? '' : 's'} waiting to sync.` : 'Pickups and deliveries you mark now will sync later.'}
+        </div>
+      )}
       <main className="content">
         {!me ? null : !allowed.length ? (
           <div className="empty">Your account has no role yet. Sign out and in again in a moment.</div>

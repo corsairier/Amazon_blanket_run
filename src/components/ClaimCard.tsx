@@ -2,6 +2,7 @@ import type { Claim } from '../../amplify/shared/domain';
 import { itemLabel, sumQty } from '../../amplify/shared/domain';
 import { command } from '../lib/commands';
 import { useStore } from '../lib/store';
+import { pendingLabel, useOutbox } from '../lib/outbox';
 import { Countdown, StatusPill, km, timeAgo, useAction } from './ui';
 
 /** A volunteer's pickup: route, items, lease timer, and the live reroute banner. */
@@ -13,6 +14,7 @@ export function ClaimCard({ claim, showVolunteer = false }: { claim: Claim; show
   const mine = me?.id === claim.volunteerId || me?.groups.includes('COORDINATOR');
   const s = claim.rerouteSuggestion;
   const active = claim.status === 'CLAIMED' || claim.status === 'PICKED_UP';
+  const pending = useOutbox().filter((e) => e.args.claimId === claim.id);
 
   return (
     <article className={`card claim ${s ? 'claim-alert' : ''}`}>
@@ -24,6 +26,11 @@ export function ClaimCard({ claim, showVolunteer = false }: { claim: Claim; show
         </div>
         <span className="muted small">{timeAgo(claim.updatedAt ?? claim.createdAt)}</span>
       </header>
+      {pending.length > 0 && (
+        <div className="note-offline small" role="status">
+          ⏳ {pendingLabel[pending[pending.length - 1].name]}. It will sync when you're back online.
+        </div>
+      )}
 
       <div className="route">
         <div className="route-stop">
@@ -63,7 +70,7 @@ export function ClaimCard({ claim, showVolunteer = false }: { claim: Claim; show
               </>
             )}
           </p>
-          {mine && (
+          {mine && !pending.length && (
             <div className="row gap">
               <button
                 className="btn btn-primary"
@@ -84,7 +91,7 @@ export function ClaimCard({ claim, showVolunteer = false }: { claim: Claim; show
         </div>
       )}
 
-      {mine && active && (
+      {mine && active && !pending.length && (
         <footer className="row gap">
           {claim.status === 'CLAIMED' && (
             <button className="btn btn-primary" disabled={!!busy} onClick={() => run('pickup', () => command('pickupClaim', { claimId: claim.id }))}>

@@ -23,5 +23,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "amplify/shared/domain.ts", "amplify/shared/planning.ts", "amplify/shared/geo.ts"]
+  "include": ["src", "amplify/shared/domain.ts", "amplify/shared/planning.ts", "amplify/shared/geo.ts", "amplify/shared/intake.ts"]
 }

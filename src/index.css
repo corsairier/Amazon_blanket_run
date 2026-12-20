@@ -159,3 +159,21 @@ input:focus, select:focus { outline: 2px solid rgba(31, 58, 95, 0.25); border-co
 .toast-ok { background: var(--ok); }
 .toast-warn { background: #b26b0b; }
 .toast-err { background: var(--err); }
+
+/* offline */
+.note-offline { color: #2f4a6b; background: #e8f0fa; border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
+.offline-banner { background: #2f4a6b; color: #fff; text-align: center; padding: 6px 12px; font-size: 14px; }
+
+/* map */
+.map { height: 340px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line, #e3e8ef); margin-bottom: 16px; position: relative; }
+.map-legend { position: absolute; left: 10px; bottom: 10px; background: rgba(255,255,255,.92); border-radius: 8px; padding: 6px 10px; font-size: 12px; z-index: 2; display: flex; gap: 12px; }
+.map-pin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
+.map-pin-point { background: #2f6fdb; }
+.map-pin-shelter { background: #d9502e; }
+.map-eta { font-size: 13px; margin: -8px 0 12px; }
+
+/* AI intake */
+.intake textarea { width: 100%; min-height: 76px; font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid #cfd8e3; resize: vertical; }
+.intake-row { display: grid; grid-template-columns: 1fr 1fr 70px auto; gap: 6px; align-items: center; margin: 4px 0; }
+.intake-row input, .intake-row select { min-width: 0; }
+.badge-ai { font-size: 11px; background: #efe7fb; color: #5b2ea6; border-radius: 999px; padding: 2px 8px; margin-left: 6px; }

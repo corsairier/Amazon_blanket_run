@@ -4,6 +4,7 @@ import { suggestBundles, type BundleSuggestion } from '../../amplify/shared/plan
 import { command } from '../lib/commands';
 import { useStore } from '../lib/store';
 import { ClaimCard } from '../components/ClaimCard';
+import { LiveMap } from '../components/LiveMap';
 import { Empty, km, useAction } from '../components/ui';
 
 export function VolunteerPage() {
@@ -19,6 +20,8 @@ export function VolunteerPage() {
   );
 
   return (
+    <>
+    <LiveMap claims={active} showEta />
     <div className="grid-2">
       <section>
         <h2>My pickups</h2>
@@ -47,6 +50,7 @@ export function VolunteerPage() {
         {loading ? <Empty>Loading…</Empty> : bundles.length ? bundles.map((b) => <BundleCard key={b.key} bundle={b} />) : <Empty>Every request is covered right now. 🎉</Empty>}
       </section>
     </div>
+    </>
   );
 }
 

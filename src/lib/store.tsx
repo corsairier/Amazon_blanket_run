@@ -3,6 +3,8 @@ import { fetchAuthSession } from 'aws-amplify/auth';
 import { Hub } from 'aws-amplify/utils';
 import { CONNECTION_STATE_CHANGE, ConnectionState } from 'aws-amplify/data';
 import { client, listAll, parseJson } from './client';
+import { flushOutbox } from './commands';
+import { useToast } from '../components/ui';
 import type { Claim, CollectionPoint, DomainEvent, InventoryItem, Role, Shelter, ShelterNeed } from '../../amplify/shared/domain';
 
 export interface Me {
@@ -29,6 +31,8 @@ interface State {
   events: DomainEvent[];
   loading: boolean;
   live: 'connecting' | 'live' | 'offline';
+  /** When the data on screen was last confirmed with the server (shown when offline). */
+  syncedAt: string | null;
   lastLive: LiveEvent | null;
   refresh: () => Promise<void>;
   pointById: Map<string, CollectionPoint>;
@@ -48,6 +52,19 @@ export function useStore() {
 let refreshHook: (() => void) | null = null;
 export const notifyChanged = () => refreshHook?.();
 
+// Last good server snapshot, so the app opens with data even with no signal.
+const SNAP_KEY = 'br.snapshot.v1';
+interface Snapshot {
+  points: CollectionPoint[]; shelters: Shelter[]; inventory: InventoryItem[]; needs: ShelterNeed[]; claims: Claim[]; events: DomainEvent[]; at: string;
+}
+function readSnapshot(): Snapshot | null {
+  try {
+    return JSON.parse(localStorage.getItem(SNAP_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
 type Listener = (e: LiveEvent) => void;
 const listeners = new Set<Listener>();
 /** Components (e.g. the reroute banner) can react to specific live events. */
@@ -63,35 +80,70 @@ export function useLiveEvents(fn: Listener) {
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
-  const [points, setPoints] = useState<CollectionPoint[]>([]);
-  const [shelters, setShelters] = useState<Shelter[]>([]);
-  const [inventory, setInventory] = useState<InventoryItem[]>([]);
-  const [needs, setNeeds] = useState<ShelterNeed[]>([]);
-  const [claims, setClaims] = useState<Claim[]>([]);
-  const [events, setEvents] = useState<DomainEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [snap] = useState(readSnapshot);
+  const [points, setPoints] = useState<CollectionPoint[]>(snap?.points ?? []);
+  const [shelters, setShelters] = useState<Shelter[]>(snap?.shelters ?? []);
+  const [inventory, setInventory] = useState<InventoryItem[]>(snap?.inventory ?? []);
+  const [needs, setNeeds] = useState<ShelterNeed[]>(snap?.needs ?? []);
+  const [claims, setClaims] = useState<Claim[]>(snap?.claims ?? []);
+  const [events, setEvents] = useState<DomainEvent[]>(snap?.events ?? []);
+  const [loading, setLoading] = useState(!snap);
+  const [syncedAt, setSyncedAt] = useState<string | null>(snap?.at ?? null);
+  const toast = useToast();
   const [live, setLive] = useState<State['live']>('connecting');
   const [lastLive, setLastLive] = useState<LiveEvent | null>(null);
 
   const refresh = useCallback(async () => {
     const m = client.models;
-    const [p, s, i, n, c, e] = await Promise.all([
+    let all;
+    try {
+      all = await Promise.all([
       listAll<CollectionPoint>((t) => m.CollectionPoint.list({ limit: 1000, nextToken: t })),
       listAll<Shelter>((t) => m.Shelter.list({ limit: 1000, nextToken: t })),
       listAll<InventoryItem>((t) => m.InventoryItem.list({ limit: 1000, nextToken: t })),
       listAll<ShelterNeed>((t) => m.ShelterNeed.list({ limit: 1000, nextToken: t })),
       listAll<Claim>((t) => m.Claim.list({ limit: 1000, nextToken: t })),
       listAll<DomainEvent>((t) => m.EventLog.list({ limit: 1000, nextToken: t })),
-    ]);
+      ]);
+    } catch (err) {
+      // Offline or a blip: keep showing the last good data.
+      console.warn('refresh failed', err);
+      setLoading(false);
+      return;
+    }
+    const [p, s, i, n, c, e] = all;
     const byName = <T extends { name: string }>(a: T, b: T) => a.name.localeCompare(b.name);
-    setPoints(p.sort(byName));
-    setShelters(s.sort(byName));
-    setInventory(i);
-    setNeeds(n);
-    setClaims(c.map((x) => ({ ...x, lines: (x.lines ?? []).filter(Boolean) })).sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')));
-    setEvents(e.map((x) => ({ ...x, payload: parseJson<Record<string, unknown>>(x.payload) })).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 200));
+    const next: Snapshot = {
+      points: p.sort(byName),
+      shelters: s.sort(byName),
+      inventory: i,
+      needs: n,
+      claims: c.map((x) => ({ ...x, lines: (x.lines ?? []).filter(Boolean) })).sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')),
+      events: e.map((x) => ({ ...x, payload: parseJson<Record<string, unknown>>(x.payload) })).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 200),
+      at: new Date().toISOString(),
+    };
+    setPoints(next.points);
+    setShelters(next.shelters);
+    setInventory(next.inventory);
+    setNeeds(next.needs);
+    setClaims(next.claims);
+    setEvents(next.events);
+    setSyncedAt(next.at);
     setLoading(false);
+    try {
+      localStorage.setItem(SNAP_KEY, JSON.stringify(next));
+    } catch {
+      /* storage full: the snapshot is only a convenience */
+    }
   }, []);
+
+  // Replay actions queued while offline, then tell the volunteer how each one went.
+  const sync = useCallback(() => {
+    flushOutbox((r) => {
+      if (r.ok) toast('ok', `Synced: ${r.message ?? 'done'}`);
+      else toast('warn', `Couldn't sync an offline action: ${r.message ?? r.code}`);
+    });
+  }, [toast]);
 
   useEffect(() => {
     fetchAuthSession().then((s) => {
@@ -110,6 +162,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     refresh();
+    sync();
     refreshHook = () => void refresh();
     const sub = client.subscriptions.onLiveEvent({ channel: 'global' }).subscribe({
       next: (raw) => {
@@ -137,6 +190,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const state = (payload.data as { connectionState: ConnectionState }).connectionState;
       if (state === ConnectionState.Connected) {
         setLive('live');
+        sync();
         refresh();
       } else if (state === ConnectionState.ConnectionDisrupted || state === ConnectionState.ConnectionDisruptedPendingNetwork) {
         setLive('offline');
@@ -149,6 +203,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const poll = setInterval(refresh, 15_000);
     const onOnline = () => {
       setLive('live');
+      sync();
       refresh();
     };
     const onOffline = () => setLive('offline');
@@ -164,16 +219,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, [refresh]);
+  }, [refresh, sync]);
 
   const value = useMemo<State>(
     () => ({
-      me, points, shelters, inventory, needs, claims, events, loading, live, lastLive, refresh,
+      me, points, shelters, inventory, needs, claims, events, loading, live, syncedAt, lastLive, refresh,
       pointById: new Map(points.map((p) => [p.id, p])),
       shelterById: new Map(shelters.map((s) => [s.id, s])),
       needById: new Map(needs.map((n) => [n.id, n])),
     }),
-    [me, points, shelters, inventory, needs, claims, events, loading, live, lastLive, refresh],
+    [me, points, shelters, inventory, needs, claims, events, loading, live, syncedAt, lastLive, refresh],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
