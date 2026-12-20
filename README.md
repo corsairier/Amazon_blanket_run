@@ -10,6 +10,10 @@ Built for **WeMakeDevs × AWS Builder Center: Winter Hacks 2026** (problem state
 |---|---|---|
 | ![reroute](docs/screenshots/volunteer-reroute.png) | ![coordinator](docs/screenshots/coordinator.png) | ![race](docs/screenshots/race-test.png) |
 
+| Road route + suggested reroute (Amazon Location) | Delivered with no signal, syncs later | AI intake (Amazon Bedrock) |
+|---|---|---|
+| ![map](docs/screenshots/volunteer-map-reroute.png) | ![offline](docs/screenshots/offline-delivery.png) | ![ai](docs/screenshots/ai-intake.png) |
+
 Every winter, community drives in Indian cities collect thousands of blankets and jackets. The hard part comes after
 that: getting the right items to the right night shelter (rain basera) **tonight**, without two volunteers driving
 across the city for the same bundle, and without a van arriving with 20 blankets for a shelter that now needs only 5.
