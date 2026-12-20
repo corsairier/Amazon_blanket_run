@@ -93,7 +93,8 @@ const processEvent = makeIdempotent(
   },
   {
     persistenceStore: new DynamoDBPersistenceLayer({ tableName: process.env.IDEMPOTENCY_TABLE! }),
-    config: new IdempotencyConfig({ eventKeyJmesPath: '[`notify`, detail.eventId]', expiresAfterSeconds: 24 * 60 * 60 }),
+    // Powertools already scopes keys by function name, so the outbox event id alone is enough.
+    config: new IdempotencyConfig({ eventKeyJmesPath: 'detail.eventId', expiresAfterSeconds: 24 * 60 * 60 }),
   },
 );
 
