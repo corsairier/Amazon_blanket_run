@@ -1,5 +1,6 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
 import { dispatch } from '../functions/dispatch/resource';
+import { needIntake } from '../functions/need-intake/resource';
 
 /**
  * Read paths go straight through AppSync model resolvers.
@@ -211,6 +212,14 @@ const schema = a
       .returns(opResult)
       .handler(a.handler.function(dispatch))
       .authorization((allow) => [allow.groups(['COORDINATOR'])]),
+
+    // AI intake (Amazon Bedrock): free text -> structured requests for staff to review. Read-only.
+    parseNeedRequest: a
+      .query()
+      .arguments({ text: a.string().required() })
+      .returns(opResult)
+      .handler(a.handler.function(needIntake))
+      .authorization((allow) => [allow.groups(['SHELTER_STAFF', 'COORDINATOR'])]),
 
     // ---------- real-time fan-out ----------
     // Called (IAM) by the domain-events Lambda for every committed event.
